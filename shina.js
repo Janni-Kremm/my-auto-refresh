@@ -98,17 +98,79 @@ async function monitor(page) {
   return false;
 }
 
-// Cloudflare: headless-браузер получает вечный "Just a moment..." (проверено
-// на раннере: 30 минут капча не решалась). Запускаем настоящий headed Chrome
-// (на раннере под xvfb) + базовый антидетект.
-async function waitForCfChallenge(page, maxMs = 45000) {
+// Cloudflare: headless-браузер получает вечный челлендж "Just a moment..." /
+// "Трохи зачекайте..." (проверено на раннере: не решался 30 минут).
+// Запускаем headed Chrome (на раннере под xvfb) + антидетект, распознаём
+// обе языковые верзии заголовка, один раз диагностируем структуру челленджа
+// и пробуем кликнуть интерактивный виджет, если он есть.
+const CF_TITLE_RE = /just a moment|трохи зачекайте|зачекайте|moment/i;
+
+async function waitForCfChallenge(page, maxMs = 60000) {
   const deadline = Date.now() + maxMs;
+  let dumped = false;
+  let clicked = false;
   for (;;) {
     const title = await page.title().catch(() => "");
-    if (!/just a moment/i.test(title)) {
+    if (!CF_TITLE_RE.test(title)) {
       console.log(`Капча Cloudflare не мешает (title="${title}")`);
       return true;
     }
+
+    if (!dumped) {
+      dumped = true;
+      try {
+        const info = await page.evaluate(() => {
+          const iframes = [...document.querySelectorAll("iframe")].map((f) =>
+            (f.src || "(no src)").slice(0, 150),
+          );
+          return {
+            iframes,
+            hasStage: !!document.querySelector("#challenge-stage"),
+            hasCheckbox: !!document.querySelector('input[type="checkbox"]'),
+            bodyLen: document.body ? document.body.innerHTML.length : 0,
+          };
+        });
+        console.log(`[CF] структура челленджа: ${JSON.stringify(info)}`);
+      } catch (e) {
+        console.log("[CF] диагностика не удалась:", e.message.split("\n")[0]);
+      }
+    }
+
+    if (!clicked) {
+      // 1. Клик внутри фрейма challenges.cloudflare.com (Turnstile)
+      for (const frame of page.frames()) {
+        if (frame.url().includes("challenges.cloudflare.com")) {
+          console.log(`[CF] фрейм челленджа: ${frame.url().slice(0, 120)}`);
+          try {
+            await frame
+              .locator('input[type="checkbox"], label, button')
+              .first()
+              .click({ timeout: 2000 });
+            clicked = true;
+            console.log("[CF] клик по виджету выполнен");
+          } catch (e) {
+            console.log(
+              "[CF] клик во фрейме не удался:",
+              e.message.split("\n")[0],
+            );
+          }
+        }
+      }
+      // 2. Клик по области #challenge-stage
+      if (!clicked) {
+        try {
+          await page.locator("#challenge-stage").click({
+            timeout: 1500,
+            force: true,
+          });
+          clicked = true;
+          console.log("[CF] клик по challenge-stage выполнен");
+        } catch (_) {
+          /* области нет — не страшно */
+        }
+      }
+    }
+
     if (Date.now() >= deadline) {
       console.log("⚠️ Капча Cloudflare не решилась за отведённое время");
       return false;
