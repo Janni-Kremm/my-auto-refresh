@@ -1,0 +1,17 @@
+{
+  "name": "my-auto-refresh",
+  "version": "1.0.0",
+  "description": "Автообновление тестовых страниц hlorka.ua и titanshina.ua (Playwright)",
+  "scripts": {
+    "hlorka": "node hlorka.js",
+    "shina": "node shina.js"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Janni-Kremm/my-auto-refresh.git"
+  },
+  "license": "ISC",
+  "dependencies": {
+    "playwright": "^1.66.0"
+  }
+}
