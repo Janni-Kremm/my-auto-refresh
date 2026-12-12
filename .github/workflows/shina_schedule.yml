@@ -26,7 +26,8 @@ jobs:
       # его через channel: 'chrome', отдельная установка браузера не нужна.
 
       - name: Run script
-        run: node shina.js
+        # headed Chrome требует дисплея — на раннере даём его через xvfb
+        run: xvfb-run -a node shina.js
         env:
           TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}

@@ -56,6 +56,7 @@ async function monitor(page) {
       timeout: 60000,
     });
     console.log(`goto status: ${resp ? resp.status() : "n/a"}`);
+    await waitForCfChallenge(page);
   } catch (e) {
     console.log("Не удалось открыть страницу:", e.message.split("\n")[0]);
     return false;
@@ -97,14 +98,47 @@ async function monitor(page) {
   return false;
 }
 
+// Cloudflare: headless-браузер получает вечный "Just a moment..." (проверено
+// на раннере: 30 минут капча не решалась). Запускаем настоящий headed Chrome
+// (на раннере под xvfb) + базовый антидетект.
+async function waitForCfChallenge(page, maxMs = 45000) {
+  const deadline = Date.now() + maxMs;
+  for (;;) {
+    const title = await page.title().catch(() => "");
+    if (!/just a moment/i.test(title)) {
+      console.log(`Капча Cloudflare не мешает (title="${title}")`);
+      return true;
+    }
+    if (Date.now() >= deadline) {
+      console.log("⚠️ Капча Cloudflare не решилась за отведённое время");
+      return false;
+    }
+    await page.waitForTimeout(2000);
+  }
+}
+
 (async () => {
   console.log('>>> ЗАПУСК "ШИНА" (Playwright)...');
   sendTelegram("▶️ Шина: запуск (Playwright)");
 
-  const browser = await chromium.launch({ channel: "chrome", headless: true });
-  const page = await browser.newPage({
-    viewport: { width: 1280, height: 1080 },
+  const browser = await chromium.launch({
+    channel: "chrome",
+    headless: false,
+    args: ["--disable-blink-features=AutomationControlled"],
   });
+  const context = await browser.newContext({
+    viewport: { width: 1280, height: 1080 },
+    locale: "uk-UA",
+    timezoneId: "Europe/Kyiv",
+  });
+  await context.addInitScript(() => {
+    Object.defineProperty(navigator, "webdriver", { get: () => undefined });
+    if (!window.chrome) window.chrome = { runtime: {} };
+    Object.defineProperty(navigator, "languages", {
+      get: () => ["uk-UA", "uk", "en-US", "en"],
+    });
+  });
+  const page = await context.newPage();
 
   try {
     // Разогрев: открыть ?tyres=1 и подождать. Без перезагрузок.
@@ -114,6 +148,7 @@ async function monitor(page) {
         waitUntil: "domcontentloaded",
         timeout: 60000,
       });
+      await waitForCfChallenge(page);
       await page.waitForTimeout(2000);
     } catch (e) {
       console.log("Разогрев не удался (продолжаем):", e.message.split("\n")[0]);
