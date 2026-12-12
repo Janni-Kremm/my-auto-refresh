@@ -51,10 +51,11 @@ async function safeContent(page) {
 async function monitor(page) {
   console.log(`Переход: ${MAIN_URL}`);
   try {
-    await page.goto(MAIN_URL, {
+    const resp = await page.goto(MAIN_URL, {
       waitUntil: "domcontentloaded",
       timeout: 60000,
     });
+    console.log(`goto status: ${resp ? resp.status() : "n/a"}`);
   } catch (e) {
     console.log("Не удалось открыть страницу:", e.message.split("\n")[0]);
     return false;
@@ -62,6 +63,7 @@ async function monitor(page) {
 
   const start = Date.now();
   let lastStep = null;
+  let lastDiag = 0;
 
   // Никаких ручных reload — только наблюдение за авто-reload страницы (каждые 300 мс).
   while (Date.now() - start < TIMEOUT_MS) {
@@ -71,6 +73,16 @@ async function monitor(page) {
     if (step !== lastStep) {
       console.log(`[${Math.round((Date.now() - start) / 1000)}s] step=${step}`);
       lastStep = step;
+    }
+
+    // Диагностика: раз в 60 секунд — что реально видит браузер (Cloudflare и т.п.)
+    if (Date.now() - lastDiag >= 60000) {
+      lastDiag = Date.now();
+      const title = await page.title().catch(() => "?");
+      const snippet = (html || "").replace(/\s+/g, " ").slice(0, 250);
+      console.log(
+        `[DIAG ${Math.round((Date.now() - start) / 1000)}s] url=${page.url()} title="${title}" len=${(html || "").length} snippet=${JSON.stringify(snippet)}`,
+      );
     }
 
     if (isSuccess(html)) {
