@@ -34,10 +34,25 @@ async function safeContent(page) {
   return "";
 }
 
+// Диагностика: запоминаем каждое уникальное состояние страницы, чтобы в логе
+// раннера было видно, какие состояния отдаёт сервер (дамп, заглушка ___10_ и т.д.)
+const seenStates = new Set();
+function logState(html) {
+  const norm = (html || "").replace(/\s+/g, " ");
+  const head = norm.slice(0, 120);
+  if (!seenStates.has(head)) {
+    seenStates.add(head);
+    console.log(
+      `[STATE] len=${(html || "").length} hasEnd=${(html || "").includes(FINAL_TEXT)} ${JSON.stringify(head)}`,
+    );
+  }
+}
+
 async function waitForText(page, timeoutMs) {
   const deadline = Date.now() + timeoutMs;
   for (;;) {
     const html = await safeContent(page);
+    logState(html);
     if (html.includes(FINAL_TEXT)) return true;
     if (Date.now() >= deadline) return false;
     await page.waitForTimeout(1000);
@@ -55,6 +70,16 @@ async function waitForText(page, timeoutMs) {
 
   const start = Date.now();
   let success = false;
+
+  // Лог ответов сервера: статус и cookie (где живёт состояние процесса)
+  page.on("response", (r) => {
+    if (r.url().includes("hlorka.ua")) {
+      const sc = r.headers()["set-cookie"];
+      console.log(
+        `[RESP] ${r.status()} ${r.url()} set-cookie=${sc ? sc.split(";")[0].slice(0, 70) : "none"}`,
+      );
+    }
+  });
 
   try {
     await page.goto(TARGET_URL, {
